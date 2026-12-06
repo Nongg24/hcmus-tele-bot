@@ -166,20 +166,49 @@ describe("Worker HTTP endpoints & modular grammY bot", () => {
     expect(await getSubscriber(env.DB, "-100123")).toBeNull();
   });
 
-  it("enforces ALLOWED_USER_IDS for commands/callbacks while allowing /id (Review Focus #5)", async () => {
+  it("allows all private users to subscribe/use news commands while restricting /check to ALLOWED_USER_IDS", async () => {
     const lockedEnv = { ...env, ALLOWED_USER_IDS: "99999" };
-    const { calls, fetchFn } = createSpyTelegramFetch();
+    let crawlCalls = 0;
+    const { calls, fetchFn } = createSpyTelegramFetch((url) => {
+      crawlCalls++;
+      if (url.includes("categories=3")) return Response.json([{ link: "https://hcmus.edu.vn/sv", title: { rendered: "SV" } }]);
+      if (url.includes("categories=1")) return Response.json([{ link: "https://hcmus.edu.vn/tt", title: { rendered: "TT" } }]);
+      if (url.includes("ctda.hcmus.edu.vn")) return Response.json([{ link: "https://www.ctda.hcmus.edu.vn/c", title: { rendered: "CTDA" } }]);
+      if (url.includes("l-ch-thi")) return new Response("<rss><channel><item><title>LT</title><link>https://ktdbcl.hcmus.edu.vn/lt</link></item></channel></rss>");
+      if (url.includes("thong-bao")) return new Response("<rss><channel><item><title>TB</title><link>https://ktdbcl.hcmus.edu.vn/tb</link></item></channel></rss>");
+      if (url.includes("fit.hcmus.edu.vn/tin-tuc")) return new Response('<a href="/tin-tuc/d/a">FIT</a>');
+      return new Response("Not found", { status: 404 });
+    });
     const bot = createBot(lockedEnv, { fetchFn, botInfo: FAKE_BOT_INFO });
 
+    await bot.handleUpdate(makeMessageUpdate("/start", { userId: 11111 }));
+    await bot.handleUpdate(makeMessageUpdate("/help", { userId: 11111 }));
+    expect(String(calls.at(-1)?.body.text)).toContain("/subscribe");
+    expect(String(calls.at(-1)?.body.text)).not.toContain("/check");
+
     await bot.handleUpdate(makeMessageUpdate("/subscribe", { userId: 11111 }));
-    await bot.handleUpdate(makeMessageUpdate("/check", { userId: 11111 }));
     await bot.handleUpdate(makeCallbackUpdate("news:sub:toggle:fit", 11111));
-    expect(calls).toHaveLength(0);
-    expect(await getSubscriber(env.DB, "11111")).toBeNull();
+    const publicSub = await getSubscriber(env.DB, "11111");
+    expect(publicSub?.active).toBe(true);
+    expect(publicSub?.categories).not.toContain("fit");
+
+    await bot.handleUpdate(makeMessageUpdate("/latest", { userId: 11111 }));
+    await bot.handleUpdate(makeMessageUpdate("/status", { userId: 11111 }));
+    await bot.handleUpdate(makeMessageUpdate("/unsubscribe", { userId: 11111 }));
+    expect((await getSubscriber(env.DB, "11111"))?.active).toBe(false);
 
     await bot.handleUpdate(makeMessageUpdate("/id", { userId: 11111 }));
-    expect(calls).toHaveLength(1);
-    expect(String(calls[0].body.text)).toContain("11111");
+    expect(String(calls.at(-1)?.body.text)).toContain("11111");
+
+    const beforeCheckCalls = calls.length;
+    await bot.handleUpdate(makeMessageUpdate("/check", { userId: 11111 }));
+    expect(calls.length).toBe(beforeCheckCalls);
+    expect(crawlCalls).toBe(0);
+
+    await bot.handleUpdate(makeMessageUpdate("/help", { userId: 99999 }));
+    expect(String(calls.at(-1)?.body.text)).toContain("/check");
+    await bot.handleUpdate(makeMessageUpdate("/check", { userId: 99999 }));
+    expect(crawlCalls).toBe(6);
   });
 
   it("supports /start, /help, /subscribe inline toggles, and /unsubscribe", async () => {

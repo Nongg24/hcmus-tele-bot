@@ -16,6 +16,7 @@ import { crawlSource, fetchFitArticleContent } from "./crawler";
 import { NEWS_SOURCES, SOURCE_BY_CATEGORY } from "./sources";
 
 export const MAX_NOTIFY_PER_RUN = 5;
+const SUBREQUEST_BUDGET = 45;
 
 export interface CrawlRunReport {
   seededCategories: NewsCategory[];
@@ -87,6 +88,7 @@ export async function runCrawlAndNotify(
   }
 
   let activeSubscribers = await getActiveSubscribers(env.DB);
+  let subrequestsUsed = NEWS_SOURCES.length;
 
   for (const article of queued) {
     const matching = activeSubscribers.filter((sub) =>
@@ -100,6 +102,25 @@ export async function runCrawlAndNotify(
     }
 
     const source = SOURCE_BY_CATEGORY[article.category];
+    const willSummarize = Boolean(
+      !article.summary && env.GEMINI_API_KEY?.trim() && source.summarize,
+    );
+    const neededSubrequests =
+      (willSummarize
+        ? source.format === "fit-html" && !article.raw_content
+          ? 2
+          : 1
+        : 0) + matching.length;
+
+    // shortcut: ~35 active subscribers per category on Workers Free 50-subrequest cap, upgrade to Cloudflare Queues or Workers Paid when subscriber count exceeds ~35
+    if (
+      subrequestsUsed > NEWS_SOURCES.length &&
+      subrequestsUsed + neededSubrequests > SUBREQUEST_BUDGET
+    ) {
+      break;
+    }
+    subrequestsUsed += neededSubrequests;
+
     let summary = article.summary;
 
     if (!summary && env.GEMINI_API_KEY?.trim() && source.summarize) {

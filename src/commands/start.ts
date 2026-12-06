@@ -1,4 +1,5 @@
 import { Composer, InlineKeyboard } from "grammy";
+import { isAllowedUser } from "../core/bot";
 import { escapeTelegramHtml } from "../core/html";
 import type { CommandModule } from "../types";
 
@@ -11,7 +12,7 @@ export function createStartModule(
       { command: "start", description: "Giới thiệu và hướng dẫn sử dụng bot" },
       { command: "help", description: "Xem danh sách lệnh hiện có" },
     ],
-    createComposer() {
+    createComposer(env: Env) {
       const composer = new Composer();
 
       composer.command("start", async (ctx) => {
@@ -31,9 +32,11 @@ export function createStartModule(
       });
 
       composer.command("help", async (ctx) => {
+        const isAdmin = isAllowedUser(env.ALLOWED_USER_IDS, ctx.from?.id);
         const lines = ["📖 <b>Danh sách lệnh hỗ trợ:</b>", ""];
         for (const mod of getModules()) {
           for (const cmd of mod.commands) {
+            if (cmd.command === "check" && !isAdmin) continue;
             lines.push(`/${escapeTelegramHtml(cmd.command)} — ${escapeTelegramHtml(cmd.description)}`);
           }
         }

@@ -255,4 +255,40 @@ describe("crawl & notification orchestrator", () => {
     expect(await getUnnotifiedArticles(env.DB, 10)).toHaveLength(0);
     expect((await getSubscriber(env.DB, "1001"))?.active).toBe(false);
   });
+
+  it("defers extra queued articles when subrequests would exceed free-tier budget", async () => {
+    await saveCrawlSuccess(env.DB, "hcmus", [{ category: "hcmus", url: "https://hcmus.edu.vn/sv", normalizedUrl: "https://hcmus.edu.vn/sv", title: "SV", rawContent: "" }], false, "2026-12-06T03:00:00Z");
+    await saveCrawlSuccess(env.DB, "tintuc", [{ category: "tintuc", url: "https://hcmus.edu.vn/tt", normalizedUrl: "https://hcmus.edu.vn/tt", title: "TT", rawContent: "" }], false, "2026-12-06T03:00:00Z");
+    await saveCrawlSuccess(env.DB, "ctda", [{ category: "ctda", url: "https://www.ctda.hcmus.edu.vn/c", normalizedUrl: "https://www.ctda.hcmus.edu.vn/c", title: "CTDA", rawContent: "" }], false, "2026-12-06T03:00:00Z");
+    await saveCrawlSuccess(env.DB, "lichthi", [{ category: "lichthi", url: "https://ktdbcl.hcmus.edu.vn/lt", normalizedUrl: "https://ktdbcl.hcmus.edu.vn/lt", title: "LT", rawContent: "" }], false, "2026-12-06T03:00:00Z");
+    await saveCrawlSuccess(env.DB, "fit", [{ category: "fit", url: "https://www.fit.hcmus.edu.vn/tin-tuc/d/fit", normalizedUrl: "https://www.fit.hcmus.edu.vn/tin-tuc/d/fit", title: "FIT", rawContent: "" }], false, "2026-12-06T03:00:00Z");
+    await saveCrawlSuccess(env.DB, "thongbao", [], false, "2026-12-06T03:00:00Z");
+
+    for (let i = 1; i <= 20; i++) {
+      await upsertSubscriber(env.DB, String(5000 + i), String(5000 + i), ["thongbao"], true);
+    }
+
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("api.telegram.org")) return Response.json({ ok: true });
+      if (url.includes("categories=3")) return makeWpResponse([{ title: "SV", link: "https://hcmus.edu.vn/sv" }]);
+      if (url.includes("categories=1")) return makeWpResponse([{ title: "TT", link: "https://hcmus.edu.vn/tt" }]);
+      if (url.includes("ctda.hcmus.edu.vn")) return makeWpResponse([{ title: "CTDA", link: "https://www.ctda.hcmus.edu.vn/c" }]);
+      if (url.includes("l-ch-thi")) return makeRssResponse([{ title: "LT", link: "https://ktdbcl.hcmus.edu.vn/lt" }]);
+      if (url.includes("fit.hcmus.edu.vn/tin-tuc")) return makeFitListResponse([{ title: "FIT", slug: "fit" }]);
+      if (url.includes("thong-bao")) {
+        return makeRssResponse([
+          { title: "TB 3", link: "https://ktdbcl.hcmus.edu.vn/tb3" },
+          { title: "TB 2", link: "https://ktdbcl.hcmus.edu.vn/tb2" },
+          { title: "TB 1", link: "https://ktdbcl.hcmus.edu.vn/tb1" },
+        ]);
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    const r1 = await runCrawlAndNotify(env, { fetchFn: fakeFetch });
+    expect(r1.notificationsSent).toBe(20);
+    expect(r1.articlesMarkedNotified).toBe(1);
+    expect((await getUnnotifiedArticles(env.DB, 10)).map((a) => a.title)).toEqual(["TB 2", "TB 3"]);
+  });
 });

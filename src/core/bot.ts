@@ -86,7 +86,7 @@ export function createBot(env: Env, deps?: BotDeps): Bot<Context> {
       return;
     }
 
-    if (!ctx.hasCommand("id") && !isAllowedUser(env.ALLOWED_USER_IDS, ctx.from?.id)) {
+    if (ctx.hasCommand("check") && !isAllowedUser(env.ALLOWED_USER_IDS, ctx.from?.id)) {
       return;
     }
 
