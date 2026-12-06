@@ -1,93 +1,29 @@
-# HCMUS News Telegram Bot
+# 🎓 Nongg HCMUS News Bot
 
-A personal, \$0 24/7 Telegram bot running on **Cloudflare Workers + Cron Triggers + D1 SQLite**. It monitors 6 official HCMUS news sources every 10 minutes, silently seeds initial history on first run, optionally summarizes long articles in Vietnamese via Gemini, and is structured around modular commands so you can add new features easily.
+Chào bạn! 👋 Đây là bot Telegram giúp sinh viên **Trường Đại học Khoa học Tự nhiên, ĐHQG-HCM (HCMUS)** nhận thông báo tin tức và lịch thi mới nhất từ các website của trường một cách nhanh chóng, tự động và hoàn toàn miễn phí — không còn lo trôi tin hay phải tự kiểm tra web trường mỗi ngày.
 
-## Monitored Sources
-
-| Category | Source | Method |
-|---|---|---|
-| `hcmus` | Thông tin dành cho sinh viên | WordPress JSON API |
-| `tintuc` | Tin tức chung - HCMUS | WordPress JSON API |
-| `ctda` | CLC/APCS - CTĐA@HCMUS | WordPress JSON API |
-| `lichthi` | Lịch thi - Phòng khảo thí | Joomla RSS |
-| `thongbao` | Thông báo - Phòng khảo thí | Joomla RSS |
-| `fit` | Khoa CNTT - FIT@HCMUS | Streaming `HTMLRewriter` |
-
-## Commands
-
-- `/start` — Welcome message and quick actions
-- `/help` — List all registered commands
-- `/subscribe` — Interactive inline keyboard to toggle any of the 6 sources
-- `/unsubscribe` — Pause notifications while keeping your preferences
-- `/status` — Show subscription state and last crawl timestamp per source (UTC+7)
-- `/latest [category]` — Show the 5 most recent cached posts
-- `/check` — Manually trigger a crawl & notification run
-- `/id` — Show your Telegram `User ID` and `Chat ID` (for `ALLOWED_USER_IDS`)
+👉 **Thêm bot trên Telegram:** [https://t.me/NongHCMUS_bot](https://t.me/NongHCMUS_bot) (**@NongHCMUS_bot**)
 
 ---
 
-## Setup & Deployment (Free, No Credit Card)
+## ✨ Tính năng chính
 
-### 1. Prerequisites
-- A free [Cloudflare account](https://dash.cloudflare.com/sign-up)
-- Node.js 20+ installed locally
-- A Telegram bot token from [@BotFather](https://t.me/BotFather) (`/newbot`)
+- 🔔 **Tự động thông báo 24/7:** Quét tin mới mỗi **10 phút/lần** và gửi thông báo ngay khi trường đăng bài.
+- 🤖 **Tóm tắt nhanh bằng AI (Gemini):** Tóm tắt ngắn gọn các ý chính (đối tượng, thời hạn, việc cần làm) để nắm thông tin trong vài giây trước khi mở bài gốc.
+- 🎯 **Tùy chọn nguồn tin theo nhu cầu:** Bật/tắt riêng từng chuyên mục bạn quan tâm ngay trong chat với `/subscribe`, hoặc tạm dừng bất cứ lúc nào với `/unsubscribe`.
+- 📰 **Tra cứu nhanh mọi lúc:** Xem 5 thông báo gần nhất của từng nguồn qua `/latest` và kiểm tra trạng thái nguồn tin qua `/status`.
 
-### 2. Install & Log In to Cloudflare
-```bash
-npm install
-npx wrangler login
-```
-
-### 3. Create D1 Database & Apply Schema
-```bash
-npx wrangler d1 create hcmus-tele-bot
-```
-Copy the printed `database_id` into `wrangler.jsonc` under `d1_databases[0].database_id`, then run:
-```bash
-npm run db:migrate:remote
-```
-
-### 4. Set Required Secrets
-Generate a random webhook secret (e.g. `node -e "console.log(crypto.randomBytes(24).toString('hex'))"`), then upload your secrets:
-```bash
-npx wrangler secret put TELEGRAM_BOT_TOKEN
-npx wrangler secret put WEBHOOK_SECRET
-```
-Optional — enable Vietnamese AI summaries via [Google AI Studio](https://aistudio.google.com/):
-```bash
-npx wrangler secret put GEMINI_API_KEY
-```
-
-### 5. Deploy & Register Telegram Webhook
-```bash
-npm run deploy
-```
-Note your deployed Worker URL (e.g. `https://hcmus-tele-bot.<your-subdomain>.workers.dev`), then register the webhook with Telegram (replace `<BOT_TOKEN>`, `<WORKER_URL>`, and `<WEBHOOK_SECRET>`):
-```bash
-curl -X POST "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
-  -H "Content-Type: application/json" \
-  -d '{"url":"<WORKER_URL>/webhook","secret_token":"<WEBHOOK_SECRET>"}'
-```
-
-### 6. Lock the Bot to Your Telegram Account
-1. Send `/id` to your bot in Telegram and copy your `User ID`.
-2. Set `ALLOWED_USER_IDS` in `wrangler.jsonc` (under `vars`, comma-separated if multiple) or as a secret (`npx wrangler secret put ALLOWED_USER_IDS`), and redeploy with `npm run deploy`.
-3. Send `/subscribe` and `/check` to seed existing posts silently and activate notifications.
+> 💡 *Lưu ý: Bot hoạt động trong cuộc trò chuyện cá nhân (private chat) trên Telegram.*
 
 ---
 
-## Adding Future Features
+## 🌐 Các nguồn tin đang theo dõi
 
-1. Create a folder under `src/commands/<feature>/index.ts` exporting a `CommandModule` (a `grammY` `Composer` + `commands` metadata).
-2. Add your module to `COMMAND_MODULES` in `src/commands/index.ts`.
-3. `/help` and bot routing pick it up automatically.
-
-## Local Development & Tests
-
-```bash
-cp .dev.vars.example .dev.vars
-npm run db:migrate:local
-npm test
-npm run typecheck
-```
+| Chuyên mục | Website |
+| :--- | :--- |
+| **Thông tin dành cho sinh viên** | https://hcmus.edu.vn/category/dao-tao/dai-hoc/thong-tin-danh-cho-sinh-vien |
+| **Tin tức chung - HCMUS** | https://hcmus.edu.vn/category/tin-tuc/ |
+| **Lịch thi - Phòng Khảo thí** | https://ktdbcl.hcmus.edu.vn/index.php/cong-tac-kh-o-thi/l-ch-thi-h-c-ky |
+| **Thông báo - Phòng Khảo thí** | https://ktdbcl.hcmus.edu.vn/index.php/thong-bao |
+| **Khoa CNTT - FIT@HCMUS** | https://www.fit.hcmus.edu.vn/tin-tuc |
+| **CLC/APCS - CTĐA@HCMUS** | https://www.ctda.hcmus.edu.vn/vi/thong-bao/ |
