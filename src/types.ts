@@ -56,6 +56,7 @@ export interface CategoryStateRow {
 export interface BotDeps {
   fetchFn?: typeof fetch;
   botInfo?: BotConfig<Context>["botInfo"];
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 export interface CommandMeta {

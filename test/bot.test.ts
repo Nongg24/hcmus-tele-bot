@@ -141,7 +141,18 @@ describe("Worker HTTP endpoints & modular grammY bot", () => {
         body: JSON.stringify(makeMessageUpdate("/id", { userId: 777 })),
       });
       expect(okRes.status).toBe(200);
+      expect(calls.some((c) => c.method === "getMe")).toBe(false);
       expect(calls.some((c) => c.method === "sendMessage" && String(c.body.text).includes("777"))).toBe(true);
+
+      const badJson = await exports.default.fetch("https://example.com/webhook", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Telegram-Bot-Api-Secret-Token": env.WEBHOOK_SECRET,
+        },
+        body: "{not-json",
+      });
+      expect(badJson.status).toBe(400);
     } finally {
       fetchSpy.mockRestore();
     }
@@ -235,6 +246,9 @@ describe("Worker HTTP endpoints & modular grammY bot", () => {
     await bot.handleUpdate(makeMessageUpdate("/latest fit", { userId: 99999 }));
     expect(String(calls.at(-1)?.body.text)).toContain("Tin FIT mới");
 
+    await bot.handleUpdate(makeMessageUpdate("/latest constructor", { userId: 99999 }));
+    expect(calls.at(-1)?.body.reply_markup).toBeDefined();
+
     await bot.handleUpdate(makeMessageUpdate("/latest", { userId: 99999 }));
     expect(calls.at(-1)?.body.reply_markup).toBeDefined();
 
@@ -246,7 +260,38 @@ describe("Worker HTTP endpoints & modular grammY bot", () => {
     expect(statusText).toContain("11:00");
     expect(statusText).toContain("Timeout");
 
-    await bot.handleUpdate(makeMessageUpdate("/check", { userId: 99999 }));
+    const bgTasks: Promise<unknown>[] = [];
+    const bgBot = createBot(env, {
+      fetchFn,
+      botInfo: FAKE_BOT_INFO,
+      waitUntil: (p) => bgTasks.push(p),
+    });
+    await bgBot.handleUpdate(makeMessageUpdate("/check", { userId: 99999 }));
+    expect(bgTasks).toHaveLength(1);
+    await Promise.all(bgTasks);
     expect(calls.some((c) => c.method === "editMessageText" && String(c.body.text).includes("Kiểm tra xong"))).toBe(true);
+  });
+
+  it("returns 200 on unhandled webhook errors so Telegram does not retry forever", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("api.telegram.org")) {
+        return new Response("Telegram Down", { status: 500 });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+    try {
+      const res = await exports.default.fetch("https://example.com/webhook", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Telegram-Bot-Api-Secret-Token": env.WEBHOOK_SECRET,
+        },
+        body: JSON.stringify(makeMessageUpdate("/id", { userId: 777 })),
+      });
+      expect(res.status).toBe(200);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

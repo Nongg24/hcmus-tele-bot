@@ -8,6 +8,7 @@ import {
   upsertSubscriber,
 } from "../../core/db";
 import { escapeTelegramHtml } from "../../core/html";
+import { logError } from "../../core/logger";
 import { ALL_CATEGORIES, type BotDeps, type CommandModule, type NewsCategory } from "../../types";
 import { runCrawlAndNotify } from "./notifier";
 import { NEWS_SOURCES, SOURCE_BY_CATEGORY } from "./sources";
@@ -23,7 +24,7 @@ const HCM_DATE_FORMATTER = new Intl.DateTimeFormat("vi-VN", {
 });
 
 function isCategory(value: string): value is NewsCategory {
-  return value in SOURCE_BY_CATEGORY;
+  return Object.hasOwn(SOURCE_BY_CATEGORY, value);
 }
 
 function buildSubscribeKeyboard(selected: readonly NewsCategory[]): InlineKeyboard {
@@ -278,33 +279,55 @@ export const newsModule: CommandModule = {
 
     composer.command("check", async (ctx) => {
       const waiting = await ctx.reply("⏳ Đang quét 6 nguồn tin HCMUS...");
-      const report = await runCrawlAndNotify(env, { fetchFn: deps?.fetchFn });
-      const pending = await getUnnotifiedArticles(env.DB, 20);
 
-      const lines = ["✅ <b>Kiểm tra xong!</b>", ""];
-      if (report.seededCategories.length > 0) {
-        lines.push(`• Khởi tạo dữ liệu nền (không spam): ${report.seededCategories.length} nguồn`);
-      }
-      lines.push(`• Tin mới phát hiện: <b>${report.newArticlesInserted}</b>`);
-      lines.push(`• Thông báo đã gửi: <b>${report.notificationsSent}</b>`);
-      if (pending.length > 0) {
-        lines.push(`• Còn lại trong hàng đợi (gửi ở chu kỳ tiếp theo): <b>${pending.length}</b>`);
-      }
-      const errEntries = Object.entries(report.errors);
-      if (errEntries.length > 0) {
-        lines.push("");
-        lines.push("⚠️ <b>Nguồn gặp lỗi:</b>");
-        for (const [cat, err] of errEntries) {
-          lines.push(`• ${escapeTelegramHtml(cat)}: ${escapeTelegramHtml(String(err).slice(0, 100))}`);
+      const finishCheck = async () => {
+        try {
+          const report = await runCrawlAndNotify(env, { fetchFn: deps?.fetchFn });
+          const pending = await getUnnotifiedArticles(env.DB, 20);
+
+          const lines = ["✅ <b>Kiểm tra xong!</b>", ""];
+          if (report.seededCategories.length > 0) {
+            lines.push(`• Khởi tạo dữ liệu nền (không spam): ${report.seededCategories.length} nguồn`);
+          }
+          lines.push(`• Tin mới phát hiện: <b>${report.newArticlesInserted}</b>`);
+          lines.push(`• Thông báo đã gửi: <b>${report.notificationsSent}</b>`);
+          if (pending.length > 0) {
+            lines.push(`• Còn lại trong hàng đợi (gửi ở chu kỳ tiếp theo): <b>${pending.length}</b>`);
+          }
+          const errEntries = Object.entries(report.errors);
+          if (errEntries.length > 0) {
+            lines.push("");
+            lines.push("⚠️ <b>Nguồn gặp lỗi:</b>");
+            for (const [cat, err] of errEntries) {
+              lines.push(`• ${escapeTelegramHtml(cat)}: ${escapeTelegramHtml(String(err).slice(0, 100))}`);
+            }
+          }
+
+          await ctx.api.editMessageText(
+            waiting.chat.id,
+            waiting.message_id,
+            lines.join("\n"),
+            { parse_mode: "HTML" },
+          );
+        } catch (error) {
+          logError("manual_check_failed", error);
+          try {
+            await ctx.api.editMessageText(
+              waiting.chat.id,
+              waiting.message_id,
+              "❌ Có lỗi xảy ra khi quét tin tức. Vui lòng thử lại sau.",
+            );
+          } catch {
+            // Ignore secondary edit errors
+          }
         }
-      }
+      };
 
-      await ctx.api.editMessageText(
-        waiting.chat.id,
-        waiting.message_id,
-        lines.join("\n"),
-        { parse_mode: "HTML" },
-      );
+      if (deps?.waitUntil) {
+        deps.waitUntil(finishCheck());
+      } else {
+        await finishCheck();
+      }
     });
 
     return composer;
