@@ -1,7 +1,7 @@
 # Design Spec: `hcmus-tele-bot`
 
 **Date:** 2026-12-06
-**Status:** Draft (Pending Approval)
+**Status:** Approved
 **Location:** `C:\Users\LENOVO\.gemini\antigravity\scratch\hcmus-tele-bot`
 
 ---
@@ -69,7 +69,7 @@ This project builds a personal Telegram bot for an HCMUS student to replace `cuo
 
 ### Telegram Bot API Constraints
 - **Private chat only (v1):** Enforce `ctx.chat?.type === "private"` in middleware before command routing.
-- **Webhook verification:** `POST /webhook` must verify the `X-Telegram-Bot-Api-Secret-Token` header matches `env.WEBHOOK_SECRET` (constant-time or direct string check returning `401` on mismatch) before handing the request to `grammY`.
+- **Webhook verification:** `POST /webhook` must verify the `X-Telegram-Bot-Api-Secret-Token` header matches `env.WEBHOOK_SECRET` using Web Crypto SHA-256 digests + `crypto.subtle.timingSafeEqual` (returning `401` on mismatch) before handing the request to `grammY`.
 - **Message formatting & length:**
   - Use `parse_mode: "HTML"`. Escape `&`, `<`, `>` in dynamic text (`title`, `summary`, `url` attribute).
   - Telegram's `sendMessage` cap is 4,096 UTF-16 characters. Truncate `summary` safely (e.g., max 3,200 chars) if an LLM response ever exceeds expectations so `sendMessage` never rejects with `400 MESSAGE_TOO_LONG`.
@@ -126,11 +126,11 @@ All 6 sources were verified live on 2026-12-06 and use the fastest, cleanest end
 ## 6. Architecture, Database Schema & Runtime Flows
 
 ### Tech Stack (My call)
-- **Runtime:** Cloudflare Workers (`compatibility_date` current, `nodejs_compat` only if needed — `grammY` runs natively on Web Standards without `nodejs_compat`).
-- **Language:** TypeScript (strict mode).
+- **Runtime:** Cloudflare Workers (`wrangler.jsonc` with `compatibility_date: "2026-12-06"`, `compatibility_flags: ["nodejs_compat"]`, and `observability` logs + traces enabled with structured JSON logging).
+- **Language:** TypeScript (strict mode, with `Env` generated via `npx wrangler types` into `worker-configuration.d.ts`).
 - **Telegram Framework:** `grammY` (`webhookCallback(bot, "cloudflare-mod")`).
 - **Database:** Cloudflare D1 (SQLite) via `env.DB` binding.
-- **Tooling:** `wrangler` (dev/deploy/D1 migrations), `vitest` (unit tests for URL normalizer, RSS/WP parsers, HTML stripping, message formatting, auth middleware, seeding/notification flow with mocked D1/fetch).
+- **Tooling:** `wrangler` (dev/deploy/D1 migrations), `vitest` + `@cloudflare/vitest-plugin` (`cloudflareTest` + `readD1Migrations` running tests inside real `workerd` with real D1 bindings).
 
 ### Environment Variables & Secrets (`Env`)
 | Name | Kind | Purpose |
@@ -180,10 +180,10 @@ CREATE TABLE IF NOT EXISTS category_state (
 ### Worker Entrypoints (`src/index.ts`)
 1. **`fetch(request, env, ctx)`**
    - `GET /health` -> `200 OK` `{ "ok": true }`.
-   - `POST /webhook` -> verify `request.headers.get("X-Telegram-Bot-Api-Secret-Token") === env.WEBHOOK_SECRET` (return `401` if invalid/missing, or `500` if `WEBHOOK_SECRET` isn't configured), then delegate to `webhookCallback(createBot(env), "cloudflare-mod")`.
+   - `POST /webhook` -> verify `X-Telegram-Bot-Api-Secret-Token` against `env.WEBHOOK_SECRET` via `verifySecretToken` (SHA-256 + `crypto.subtle.timingSafeEqual`; return `401` if invalid/missing, or `500` if `WEBHOOK_SECRET` isn't configured), then delegate to `webhookCallback(createBot(env), "cloudflare-mod")`.
    - Any other route -> `404 Not Found`.
 2. **`scheduled(controller, env, ctx)`**
-   - Configured in `wrangler.toml` with `[triggers] crons = ["*/10 * * * *"]`.
+   - Configured in `wrangler.jsonc` with `"triggers": { "crons": ["*/10 * * * *"] }`.
    - Calls `ctx.waitUntil(runCrawlAndNotify(env))`.
 
 ### Crawl, Seeding & Notification Flow (`runCrawlAndNotify`)
@@ -281,7 +281,8 @@ hcmus-tele-bot/
 ├── package.json
 ├── tsconfig.json
 ├── vitest.config.ts
-├── wrangler.toml
+├── wrangler.jsonc
+├── worker-configuration.d.ts     # Generated via npx wrangler types (gitignored or committed)
 ├── .dev.vars.example
 ├── .gitignore
 └── README.md                     # Step-by-step Cloudflare + BotFather + D1 + webhook setup guide
@@ -298,5 +299,5 @@ hcmus-tele-bot/
 ### What's Left to the Builder
 - Exact TypeScript interfaces and function signatures within the modules above.
 - Complete HTML/XML named + numeric entity decoding helper (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`, `&#x...;`, `&#...;`, `&nbsp;`, `&ndash;`, `&mdash;`, `&lsquo;`, `&rsquo;`, `&ldquo;`, `&rdquo;`).
-- Exact `D1Database` mock helper in `test/` for Vitest unit tests so tests run fast in Node without requiring remote Cloudflare credentials.
+- Exact `@cloudflare/vitest-plugin` test setup (`test/apply-migrations.ts` + mocked `fetch`) so tests run inside real `workerd` against real local D1 without remote Cloudflare credentials.
 - Exact `README.md` commands for creating the D1 database, setting Wrangler secrets (`TELEGRAM_BOT_TOKEN`, `WEBHOOK_SECRET`, optional `GEMINI_API_KEY`, `ALLOWED_USER_IDS`), deploying, and registering the Telegram webhook (`setWebhook` with `secret_token`).
