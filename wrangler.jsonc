@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hcmus-tele-bot",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-06",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hcmus-tele-bot",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "ALLOWED_USER_IDS": "",
+    "GEMINI_MODELS": "gemini-2.5-flash,gemini-2.5-flash-lite"
+  },
+  "secrets": {
+    "required": ["TELEGRAM_BOT_TOKEN", "WEBHOOK_SECRET"]
+  }
+}
